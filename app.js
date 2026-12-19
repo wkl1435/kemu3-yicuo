@@ -42,7 +42,7 @@
 
   /* ---------- 本地存储 ---------- */
   function defaultState() {
-    return { stats: { total: 0, correct: 0, days: {} }, wrong: {}, fav: [], exams: [] };
+    return { stats: { total: 0, correct: 0, days: {} }, wrong: {}, fav: [], exams: [], orderNextId: null };
   }
   function loadState() {
     try {
@@ -57,7 +57,8 @@
         stats: { total: s.stats && s.stats.total || 0, correct: s.stats && s.stats.correct || 0, days: (s.stats && s.stats.days) || {} },
         wrong,
         fav: Array.isArray(s.fav) ? s.fav.filter(id => byId[id]) : [],
-        exams: Array.isArray(s.exams) ? s.exams : []
+        exams: Array.isArray(s.exams) ? s.exams : [],
+        orderNextId: typeof s.orderNextId === "string" && byId[s.orderNextId] ? s.orderNextId : null
       };
     } catch (e) {
       return defaultState();
@@ -66,6 +67,11 @@
   let state = loadState();
   function save() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* 隐私模式等 */ }
+  }
+  function orderResumeIndex() {
+    if (!state.orderNextId) return 0;
+    const idx = QUESTIONS.findIndex(q => q.id === state.orderNextId);
+    return idx >= 0 ? idx : 0;
   }
 
   function calcStreak() {
@@ -141,6 +147,7 @@
   /* ---------- 视图：首页 ---------- */
   function viewHome() {
     const totalQ = QUESTIONS.length;
+    const orderIdx = orderResumeIndex();
     const nJudge = QUESTIONS.filter(q => q.type === "judge").length;
     const nSingle = QUESTIONS.filter(q => q.type === "single").length;
     const nMulti = QUESTIONS.filter(q => q.type === "multi").length;
@@ -182,7 +189,7 @@
     <div class="mode-grid">
       <button class="mode-card mode-card--wide mode-card--order" data-action="start" data-mode="order">
         <span class="mode-ic" aria-hidden="true">📖</span>
-        <span class="mode-info"><span class="mode-name">顺序练习</span><span class="mode-desc">全题库 ${totalQ} 题 · 按题库顺序刷完</span></span>
+        <span class="mode-info"><span class="mode-name">顺序练习</span><span class="mode-desc">${orderIdx ? `已刷 ${orderIdx} / ${totalQ} 题 · 点此继续` : `全题库 ${totalQ} 题 · 按题库顺序刷完`}</span></span>
         <span class="mode-go" aria-hidden="true">→</span>
       </button>
       <button class="mode-card mode-card--chapters" data-action="tab" data-view="chapters">
@@ -236,6 +243,7 @@
   /* ---------- 视图：章节列表 ---------- */
   function viewChapters() {
     const total = QUESTIONS.length;
+    const orderIdx = orderResumeIndex();
     const items = CHAPTERS.map((c, i) => `<button class="chapter-item card" data-action="start-chapter" data-name="${esc(c.name)}">
         <span class="chapter-no">${i + 1}</span>
         <span class="chapter-info"><b>${esc(c.name)}</b><small>${c.count} 题</small></span>
@@ -243,7 +251,7 @@
       </button>`).join("");
     return `
     <div class="page-head"><h2>章节练习</h2><span class="count">共 ${CHAPTERS.length} 章 · ${total} 题</span></div>
-    <button class="btn btn-primary btn-block" data-action="start" data-mode="order">📖 不选章节，从第 1 题刷完全题库</button>
+    <button class="btn btn-primary btn-block" data-action="start" data-mode="order">📖 ${orderIdx ? `继续顺序练习（第 ${orderIdx + 1} 题）` : "不选章节，从第 1 题刷完全题库"}</button>
     <div class="chapter-list">${items}</div>`;
   }
 
@@ -255,6 +263,7 @@
     const q = currentQ();
     const n = session.ids.length;
     const i = session.idx;
+    const minIdx = session.startIdx || 0;
     const picks = session.picks[i] || [];
     const revealed = !!session.revealed[i];
     const isExam = session.mode === "exam";
@@ -299,21 +308,21 @@
     let footer;
     if (isExam) {
       footer = `<div class="quiz-footer">
-        <button class="btn btn-ghost" data-action="prev" ${i === 0 ? "disabled" : ""}>上一题</button>
+        <button class="btn btn-ghost" data-action="prev" ${i <= minIdx ? "disabled" : ""}>上一题</button>
         ${i < n - 1
           ? `<button class="btn btn-primary" data-action="next">下一题 →</button>`
           : `<button class="btn btn-primary" data-action="exam-submit">交卷</button>`}
       </div>`;
     } else if (!revealed) {
       footer = `<div class="quiz-footer">
-        <button class="btn btn-ghost" data-action="prev" ${i === 0 ? "disabled" : ""}>上一题</button>
+        <button class="btn btn-ghost" data-action="prev" ${i <= minIdx ? "disabled" : ""}>上一题</button>
         ${q.type === "multi"
           ? `<button class="btn btn-primary btn-submit" data-action="submit-multi">提交答案${picks.length ? `（已选 ${picks.length}）` : ""}</button>`
           : `<div class="footer-hint">点击选项即可作答</div>`}
       </div>`;
     } else {
       footer = `<div class="quiz-footer">
-        <button class="btn btn-ghost" data-action="prev" ${i === 0 ? "disabled" : ""}>上一题</button>
+        <button class="btn btn-ghost" data-action="prev" ${i <= minIdx ? "disabled" : ""}>上一题</button>
         <button class="btn btn-primary" data-action="next">${i < n - 1 ? "下一题 →" : "完成练习 · 看结果"}</button>
       </div>`;
     }
@@ -465,6 +474,7 @@
   /* ---------- 视图：我的 ---------- */
   function viewMe() {
     const total = state.stats.total;
+    const orderIdx = orderResumeIndex();
     const acc = total ? Math.round(state.stats.correct / total * 100) : 0;
     const today = state.stats.days[todayStr()] || { answered: 0, correct: 0 };
     const todayAcc = today.answered ? Math.round(today.correct / today.answered * 100) : 0;
@@ -508,9 +518,11 @@
     </div>
     <div class="card panel">
       <div class="panel-title">🧹 数据管理</div>
+      <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px">顺序练习进度：${orderIdx ? `已刷 ${orderIdx} / ${QUESTIONS.length} 题，下一题是第 ${orderIdx + 1} 题` : "暂无"}</p>
       <div class="danger-row">
         <button class="btn btn-ghost btn-sm" data-action="clear-wrong-soft" ${Object.keys(state.wrong).length ? "" : "disabled"}>清空错题本</button>
         <button class="btn btn-ghost btn-sm" data-action="clear-fav-soft" ${state.fav.length ? "" : "disabled"}>清空收藏</button>
+        <button class="btn btn-ghost btn-sm" data-action="reset-order" ${orderIdx ? "" : "disabled"}>重置顺序进度</button>
         <button class="btn btn-danger-soft btn-sm" data-action="reset-all">重置全部数据</button>
       </div>
     </div>
@@ -751,10 +763,13 @@
     }
     if (!ids.length) { toast("题库为空"); return; }
 
+    let startIdx = 0;
+    if (mode === "order" && !customIds) startIdx = orderResumeIndex();
+
     stopTimer();
     const now = Date.now();
     session = {
-      mode, title: title || MODE_NAME[mode] || "练习", ids, idx: 0, picks: {}, revealed: {}, results: {}, submitted: false,
+      mode, title: title || MODE_NAME[mode] || "练习", ids, idx: startIdx, startIdx, picks: {}, revealed: {}, results: {}, submitted: false,
       startAt: now, remaining: mode === "exam" ? EXAM_TIME : 0,
       endAt: mode === "exam" ? now + EXAM_TIME * 1000 : 0, timerId: null, result: null
     };
@@ -762,6 +777,7 @@
     view = { name: "quiz" };
     if (mode === "exam") startTimer();
     render(true);
+    if (mode === "order" && startIdx > 0) toast(`已从第 ${startIdx + 1} 题继续`);
   }
 
   function startChapter(name) {
@@ -798,6 +814,10 @@
     session.revealed[i] = true;
     session.results[i] = correct;
     recordAnswer(q.id, correct, session.mode);
+    if (session.mode === "order") {
+      state.orderNextId = session.ids[i + 1] || null;
+      save();
+    }
     render(false);
     ensureExplainVisible();
   }
@@ -838,17 +858,19 @@
 
   function onPrev() {
     if (!session || session.submitted) return;
-    if (session.idx > 0) { session.idx--; render(true); }
+    if (session.idx > (session.startIdx || 0)) { session.idx--; render(true); }
   }
 
   function finishPractice() {
+    const from = session.startIdx || 0;
     let correct = 0;
-    const details = session.ids.map((id, i) => {
+    const details = session.ids.slice(from).map((id, k) => {
+      const i = from + k;
       const ok = !!session.results[i];
       if (ok) correct++;
       return { id, picks: (session.picks[i] || []).slice(), correct: ok };
     });
-    const total = session.ids.length;
+    const total = details.length;
     session.result = {
       mode: session.mode, title: session.title, total, correct,
       score: Math.round((correct / total) * 100), pass: null,
@@ -1037,13 +1059,21 @@
         }, "清空");
         break;
       case "reset-all":
-        showConfirm("重置全部数据？", "答题记录、错题本、收藏和考试记录都将被清空，且无法恢复。", () => {
+        showConfirm("重置全部数据？", "答题记录、错题本、收藏、顺序练习进度和考试记录都将被清空，且无法恢复。", () => {
           state = defaultState();
           save();
           session = null;
           detailId = null;
           toast("已重置全部数据");
           go("home");
+        }, "重置");
+        break;
+      case "reset-order":
+        showConfirm("重置顺序练习进度？", "下次顺序练习将从第 1 题开始；答题统计、错题本和收藏不会受影响。", () => {
+          state.orderNextId = null;
+          save();
+          render(false);
+          toast("顺序练习进度已重置");
         }, "重置");
         break;
     }
