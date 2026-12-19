@@ -1,0 +1,19 @@
+{
+  "name": "安全文明驾驶 · 易错题特训",
+  "short_name": "易错题特训",
+  "description": "科目三安全文明驾驶常识高频易错题练习：顺序练习、随机练习、模拟考试、错题本、考点速记。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef3f9",
+  "theme_color": "#0b2c5e",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
