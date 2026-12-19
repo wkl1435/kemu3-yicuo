@@ -2,13 +2,17 @@
   "use strict";
 
   const QUESTIONS = window.QUESTIONS || [];
+  const CHAPTERS = window.CHAPTERS || [];
   const byId = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
   const LETTERS = ["A", "B", "C", "D", "E", "F"];
   const TYPE_NAME = { single: "单选题", multi: "多选题", judge: "判断题" };
-  const MODE_NAME = { order: "顺序练习", random: "随机练习", quick: "随机 10 题", wrong: "错题重练", fav: "收藏练习", exam: "模拟考试" };
-  const STORAGE_KEY = "kms3_yicuo_v1";
-  const EXAM_TOTAL = 30;
-  const EXAM_TIME = 20 * 60;
+  const MODE_NAME = {
+    order: "顺序练习", random: "随机练习", quick: "随机 10 题", chapter: "章节练习",
+    pic: "图片题专项", wrong: "错题重练", fav: "收藏练习", exam: "模拟考试"
+  };
+  const STORAGE_KEY = "kms3_yicuo_v2";
+  const EXAM_TOTAL = 50;
+  const EXAM_TIME = 45 * 60;
   const EXAM_PASS = 90;
 
   /* ---------- 工具 ---------- */
@@ -32,6 +36,9 @@
     if (!picks || !picks.length) return "未作答";
     return picks.slice().sort((a, b) => a - b).map(i => q.type === "judge" ? (i === 0 ? "正确" : "错误") : LETTERS[i]).join("、");
   };
+  const imgHtml = (q, cls) => q.img
+    ? `<div class="q-figure ${cls || ""}"><img src="${esc(q.img)}" alt="题目配图" loading="lazy" data-action="zoom-img" data-src="${esc(q.img)}"></div>`
+    : "";
 
   /* ---------- 本地存储 ---------- */
   function defaultState() {
@@ -42,9 +49,13 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
       const s = JSON.parse(raw) || {};
+      const wrong = {};
+      if (s.wrong && typeof s.wrong === "object") {
+        Object.keys(s.wrong).forEach(id => { if (byId[id]) wrong[id] = s.wrong[id]; });
+      }
       return {
         stats: { total: s.stats && s.stats.total || 0, correct: s.stats && s.stats.correct || 0, days: (s.stats && s.stats.days) || {} },
-        wrong: s.wrong && typeof s.wrong === "object" ? s.wrong : {},
+        wrong,
         fav: Array.isArray(s.fav) ? s.fav.filter(id => byId[id]) : [],
         exams: Array.isArray(s.exams) ? s.exams : []
       };
@@ -130,6 +141,10 @@
   /* ---------- 视图：首页 ---------- */
   function viewHome() {
     const totalQ = QUESTIONS.length;
+    const nJudge = QUESTIONS.filter(q => q.type === "judge").length;
+    const nSingle = QUESTIONS.filter(q => q.type === "single").length;
+    const nMulti = QUESTIONS.filter(q => q.type === "multi").length;
+    const nPic = QUESTIONS.filter(q => q.img).length;
     const wrongCount = Object.keys(state.wrong).length;
     const favCount = state.fav.length;
     const acc = state.stats.total ? Math.round(state.stats.correct / state.stats.total * 100) : 0;
@@ -144,9 +159,9 @@
 
     return `
     <section class="hero">
-      <span class="hero-eyebrow">🚗 科目三 · 安全文明驾驶常识</span>
+      <span class="hero-eyebrow">🚗 科目三 · 安全文明驾驶常识 · 全题库</span>
       <h2 class="hero-title">把易错题刷成<em>送分题</em></h2>
-      <p class="hero-sub">题库共 ${totalQ} 道高频易错题 · 每题附解析${today.answered ? ` · 今日已练 ${today.answered} 题` : ""}</p>
+      <p class="hero-sub">全题库 ${totalQ} 题（判断 ${nJudge} · 单选 ${nSingle} · 多选 ${nMulti}）${today.answered ? ` · 今日已练 ${today.answered} 题` : ""}</p>
       <div class="hero-actions">
         <button class="btn btn-primary-strong" data-action="start" data-mode="quick">⚡ 随机练 10 题</button>
         <button class="btn btn-glass" data-action="start" data-mode="exam">📝 模拟考试</button>
@@ -167,12 +182,22 @@
     <div class="mode-grid">
       <button class="mode-card mode-card--wide mode-card--order" data-action="start" data-mode="order">
         <span class="mode-ic" aria-hidden="true">📖</span>
-        <span class="mode-info"><span class="mode-name">顺序练习</span><span class="mode-desc">${totalQ} 题 · 按考点顺序刷完全部题库</span></span>
+        <span class="mode-info"><span class="mode-name">顺序练习</span><span class="mode-desc">全题库 ${totalQ} 题 · 按题库顺序刷完</span></span>
+        <span class="mode-go" aria-hidden="true">→</span>
+      </button>
+      <button class="mode-card mode-card--chapters" data-action="tab" data-view="chapters">
+        <span class="mode-ic" aria-hidden="true">📚</span>
+        <span class="mode-info"><span class="mode-name">章节练习</span><span class="mode-desc">${CHAPTERS.length} 章 · 按考点分类练习</span></span>
         <span class="mode-go" aria-hidden="true">→</span>
       </button>
       <button class="mode-card mode-card--random" data-action="start" data-mode="random">
         <span class="mode-ic" aria-hidden="true">🔀</span>
         <span class="mode-info"><span class="mode-name">随机练习</span><span class="mode-desc">打乱顺序 · 检验掌握度</span></span>
+        <span class="mode-go" aria-hidden="true">→</span>
+      </button>
+      <button class="mode-card mode-card--wide mode-card--pic" data-action="start" data-mode="pic">
+        <span class="mode-ic" aria-hidden="true">🖼️</span>
+        <span class="mode-info"><span class="mode-name">图片题专项</span><span class="mode-desc">${nPic} 道带配图的题 · 标志 / 场景 / 动画截图</span></span>
         <span class="mode-go" aria-hidden="true">→</span>
       </button>
       <button class="mode-card mode-card--wrong ${wrongCount ? "" : "mode-empty"}" data-action="start" data-mode="wrong">
@@ -187,7 +212,7 @@
       </button>
       <button class="mode-card mode-card--wide mode-card--exam" data-action="start" data-mode="exam">
         <span class="mode-ic" aria-hidden="true">📝</span>
-        <span class="mode-info"><span class="mode-name">模拟考试</span><span class="mode-desc">${EXAM_TOTAL} 题（含多选）· ${EXAM_TIME / 60} 分钟 · ${EXAM_PASS} 分及格</span></span>
+        <span class="mode-info"><span class="mode-name">模拟考试</span><span class="mode-desc">${EXAM_TOTAL} 题（判断 20 + 单选 20 + 多选 10）· ${EXAM_TIME / 60} 分钟 · ${EXAM_PASS} 分及格</span></span>
         <span class="mode-go" aria-hidden="true">→</span>
       </button>
     </div>
@@ -198,7 +223,21 @@
     </div>
     <div class="cheat-scroll">${cheatHtml}</div>
 
-    <p class="disclaimer">本题库为安全文明驾驶常识高频易错考点整理，仅供学习参考，请以当地最新考试大纲及官方题库为准。</p>`;
+    <p class="disclaimer">题库共 ${totalQ} 题，整理自公开的科目三安全文明驾驶常识题库，仅供个人学习参考；题目与答案请以当地最新考试大纲及车管所考试为准。学习记录仅保存在本机浏览器中。</p>`;
+  }
+
+  /* ---------- 视图：章节列表 ---------- */
+  function viewChapters() {
+    const total = QUESTIONS.length;
+    const items = CHAPTERS.map((c, i) => `<button class="chapter-item card" data-action="start-chapter" data-name="${esc(c.name)}">
+        <span class="chapter-no">${i + 1}</span>
+        <span class="chapter-info"><b>${esc(c.name)}</b><small>${c.count} 题</small></span>
+        <span class="mode-go" aria-hidden="true">→</span>
+      </button>`).join("");
+    return `
+    <div class="page-head"><h2>章节练习</h2><span class="count">共 ${CHAPTERS.length} 章 · ${total} 题</span></div>
+    <button class="btn btn-primary btn-block" data-action="start" data-mode="order">📖 不选章节，从第 1 题刷完全题库</button>
+    <div class="chapter-list">${items}</div>`;
   }
 
   /* ---------- 视图：答题页 ---------- */
@@ -277,7 +316,7 @@
 
     return `
     <div class="quiz-head">
-      <span class="quiz-mode-name">${MODE_NAME[session.mode] || "练习"}</span>
+      <span class="quiz-mode-name">${esc(session.title || MODE_NAME[session.mode] || "练习")}</span>
       ${isExam ? `<span class="timer ${session.remaining <= 60 ? "low" : ""}" id="timer">⏱ ${fmtTime(session.remaining)}</span><button class="sheet-btn" data-action="sheet">答题卡</button>` : ""}
       <span class="quiz-count"><b>${i + 1}</b> / ${n}</span>
     </div>
@@ -289,7 +328,8 @@
         <span class="tag">${esc(q.tag)}</span>
         <button class="q-fav ${favOn ? "on" : ""}" data-action="fav" data-id="${q.id}">${favOn ? "★ 已收藏" : "☆ 收藏"}</button>
       </div>
-      <h2 class="q-text">${q.q}</h2>
+      <h2 class="q-text">${esc(q.q)}</h2>
+      ${imgHtml(q)}
       <div class="options">${optHtml}</div>
       ${q.type === "multi" && !revealed && !isExam ? `<p class="multi-tip">多选题：选出所有正确选项后，点击「提交答案」</p>` : ""}
       ${q.type === "multi" && isExam ? `<p class="multi-tip">多选题：请选出所有正确选项，再点击「下一题」</p>` : ""}
@@ -323,6 +363,7 @@
       return `<div class="review-item card">
         <div class="q-meta"><span class="type-badge type-${q.type}">${TYPE_NAME[q.type]}</span><span class="tag">${esc(q.tag)}</span></div>
         <div class="review-q">${esc(q.q)}</div>
+        ${imgHtml(q)}
         <div class="review-opts">${optHtml}</div>
         <div class="review-ans">正确答案：<b>${answerText(q, q.answer)}</b> ｜ 你的答案：${d.picks.length ? `<s>${answerText(q, d.picks)}</s>` : "未作答"}</div>
         <div class="review-explain">${esc(q.explain)}</div>
@@ -338,7 +379,7 @@
         </div>
       </div>
       <div class="result-title">${title}</div>
-      <div class="result-sub">${MODE_NAME[res.mode]} · 用时 ${fmtTime(res.timeUsed)}${isExam ? ` · 及格线 ${EXAM_PASS} 分` : ""}</div>
+      <div class="result-sub">${esc(res.title || MODE_NAME[res.mode])} · 用时 ${fmtTime(res.timeUsed)}${isExam ? ` · 每题 2 分 · ${EXAM_PASS} 分及格` : ""}</div>
       <div class="result-stats">
         <div class="result-stat"><b>${res.total}</b><span>题目数</span></div>
         <div class="result-stat"><b style="color:var(--green)">${res.correct}</b><span>答对</span></div>
@@ -346,8 +387,8 @@
       </div>
       <div class="result-actions">
         <button class="btn btn-ghost" data-action="tab" data-view="home">返回首页</button>
-        ${wrongDetails.length ? `<button class="btn btn-soft" data-action="start" data-mode="wrong">重练错题</button>` : ""}
-        <button class="btn btn-primary" data-action="start" data-mode="${res.mode}">${isExam ? "再考一次" : "再来一组"}</button>
+        ${wrongDetails.length && !isExam ? `<button class="btn btn-soft" data-action="start" data-mode="wrong">重练错题</button>` : ""}
+        <button class="btn btn-primary" data-action="restart">${isExam ? "再考一次" : "再来一组"}</button>
       </div>
     </div>
     ${wrongDetails.length
@@ -382,6 +423,7 @@
           return `<div class="review-opt${isAns ? " is-answer" : ""}">${q.type === "judge" ? "" : LETTERS[oi] + ". "}${esc(t)}${isAns ? " ✓" : ""}</div>`;
         }).join("");
         detail = `<div class="list-detail">
+          ${imgHtml(q)}
           <div class="review-opts">${opts}</div>
           <div class="review-ans">正确答案：<b>${answerText(q, q.answer)}</b></div>
           <div class="review-explain">${esc(q.explain)}</div>
@@ -465,7 +507,7 @@
         <button class="btn btn-danger-soft btn-sm" data-action="reset-all">重置全部数据</button>
       </div>
     </div>
-    <p class="disclaimer">学习记录仅保存在本机浏览器中，清除浏览器数据会丢失记录。本题库为高频易错考点整理，仅供学习参考，请以当地最新考试大纲及官方题库为准。</p>`;
+    <p class="disclaimer">题库共 ${QUESTIONS.length} 题（含 ${QUESTIONS.filter(q => q.img).length} 道配图题），整理自公开的科目三安全文明驾驶常识题库，仅供个人学习参考，请以当地最新考试大纲及官方题库为准。学习记录仅保存在本机浏览器中，清除浏览器数据会丢失记录。</p>`;
   }
 
   /* ---------- 渲染与顶栏 ---------- */
@@ -474,6 +516,7 @@
     let html = "";
     switch (view.name) {
       case "home": html = viewHome(); break;
+      case "chapters": html = viewChapters(); break;
       case "quiz": html = viewQuiz(); break;
       case "result": html = viewResult(); break;
       case "wrong": html = viewList("wrong"); break;
@@ -491,7 +534,8 @@
     $("#btnBack").hidden = name === "home";
     $("#tabbar").hidden = inQuiz;
     $("#app").classList.toggle("no-tab", inQuiz);
-    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active",
+      t.dataset.tab === name || (name === "chapters" && t.dataset.tab === "home")));
     const wc = Object.keys(state.wrong).length;
     const fc = state.fav.length;
     const bw = $("#badgeWrong"), bf = $("#badgeFav");
@@ -514,6 +558,12 @@
       <h4>${esc(title)}</h4><p>${esc(text)}</p>
       <div class="dialog-actions"><button class="btn btn-ghost" data-action="close-modal">取消</button><button class="btn btn-primary" data-action="modal-ok">${esc(okText || "确定")}</button></div>
     </div></div>`;
+    document.body.style.overflow = "hidden";
+  }
+  function showImage(src) {
+    modal = { type: "img" };
+    $("#toast").classList.remove("show");
+    $("#modalRoot").innerHTML = `<div class="modal-mask img-mask" data-action="mask-close"><img class="zoom-img" src="${esc(src)}" alt="题目配图"></div>`;
     document.body.style.overflow = "hidden";
   }
   function closeModal() {
@@ -573,15 +623,15 @@
 
   function buildExam() {
     const pick = (t, n) => shuffle(QUESTIONS.filter(q => q.type === t).map(q => q.id)).slice(0, n);
-    let ids = [...pick("single", 10), ...pick("judge", 10), ...pick("multi", 10)];
+    const ids = [...pick("judge", 20), ...pick("single", 20), ...pick("multi", 10)];
     if (ids.length < EXAM_TOTAL) {
       const rest = shuffle(QUESTIONS.map(q => q.id).filter(id => !ids.includes(id)));
-      ids = ids.concat(rest.slice(0, EXAM_TOTAL - ids.length));
+      ids.push(...rest.slice(0, EXAM_TOTAL - ids.length));
     }
     return shuffle(ids).slice(0, EXAM_TOTAL);
   }
 
-  function startMode(mode, customIds) {
+  function startMode(mode, customIds, title) {
     let ids;
     if (customIds) {
       ids = customIds.filter(id => byId[id]);
@@ -592,6 +642,8 @@
       ids = shuffle(QUESTIONS.map(q => q.id));
     } else if (mode === "quick") {
       ids = shuffle(QUESTIONS.map(q => q.id)).slice(0, 10);
+    } else if (mode === "pic") {
+      ids = shuffle(QUESTIONS.filter(q => q.img).map(q => q.id));
     } else if (mode === "wrong") {
       ids = shuffle(Object.keys(state.wrong).filter(id => byId[id]));
       if (!ids.length) { toast("错题本还是空的，先去练几题吧"); return; }
@@ -607,13 +659,18 @@
 
     stopTimer();
     session = {
-      mode, ids, idx: 0, picks: {}, revealed: {}, results: {}, submitted: false,
+      mode, title: title || MODE_NAME[mode] || "练习", ids, idx: 0, picks: {}, revealed: {}, results: {}, submitted: false,
       startAt: Date.now(), remaining: mode === "exam" ? EXAM_TIME : 0, timerId: null, result: null
     };
     closeModal();
     view = { name: "quiz" };
     if (mode === "exam") startTimer();
     render(true);
+  }
+
+  function startChapter(name) {
+    const ids = QUESTIONS.filter(q => q.tag === name).map(q => q.id);
+    startMode("chapter", ids, "章节 · " + name);
   }
 
   function onPick(oi) {
@@ -697,7 +754,7 @@
     });
     const total = session.ids.length;
     session.result = {
-      mode: session.mode, total, correct,
+      mode: session.mode, title: session.title, total, correct,
       score: Math.round((correct / total) * 100), pass: null,
       timeUsed: Math.floor((Date.now() - session.startAt) / 1000),
       details, wrongIds: details.filter(d => !d.correct).map(d => d.id)
@@ -739,7 +796,7 @@
     if (state.exams.length > 30) state.exams.length = 30;
     save();
     session.result = {
-      mode: "exam", total, correct, score, pass, timeUsed,
+      mode: "exam", title: "模拟考试", total, correct, score, pass, timeUsed,
       details, wrongIds: details.filter(d => !d.correct).map(d => d.id)
     };
     session.submitted = true;
@@ -814,6 +871,13 @@
         go(el.dataset.view);
         break;
       case "start": startMode(el.dataset.mode); break;
+      case "restart": {
+        const r = session && session.result;
+        if (r && r.mode === "chapter") startMode("chapter", r.details.map(d => d.id), r.title);
+        else if (r) startMode(r.mode);
+        break;
+      }
+      case "start-chapter": startChapter(el.dataset.name); break;
       case "pick": onPick(+el.dataset.i); break;
       case "submit-multi": onSubmitMulti(); break;
       case "next": onNext(); break;
@@ -821,6 +885,7 @@
       case "fav": toggleFav(el.dataset.id); break;
       case "exam-submit": submitExam(false); break;
       case "sheet": openSheet(); break;
+      case "zoom-img": showImage(el.dataset.src || el.getAttribute("src")); break;
       case "jump": {
         const i = +el.dataset.i;
         closeModal();
@@ -840,7 +905,7 @@
         render(false);
         break;
       case "practice-one":
-        startMode(el.dataset.kind || "random", [el.dataset.id]);
+        startMode(el.dataset.kind === "fav" ? "fav" : "wrong", [el.dataset.id]);
         break;
       case "remove-wrong":
         delete state.wrong[el.dataset.id];
