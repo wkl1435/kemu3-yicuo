@@ -538,6 +538,7 @@
 
   /* ---------- 速记卡横向滚动导航 ---------- */
   function cheatScrollEl() { return $("#cheatScroll"); }
+  function cheatPad(sc) { return parseFloat(getComputedStyle(sc).paddingLeft) || 0; }
   function cheatStep() {
     const sc = cheatScrollEl();
     const card = sc && sc.querySelector(".cheat-card");
@@ -546,9 +547,7 @@
   function cheatIndex(sc) {
     const cards = sc.querySelectorAll(".cheat-card");
     const step = cheatStep();
-    const max = sc.scrollWidth - sc.clientWidth;
-    let idx = Math.round((sc.scrollLeft - 4) / step);
-    if (max > 0 && sc.scrollLeft >= max - 2) idx = cards.length - 1;
+    const idx = Math.round((sc.scrollLeft - cheatPad(sc)) / step);
     return Math.max(0, Math.min(cards.length - 1, idx));
   }
   function updateCheatNav() {
@@ -557,13 +556,12 @@
     const cards = sc.querySelectorAll(".cheat-card");
     if (!cards.length) return;
     const idx = cheatIndex(sc);
-    const max = sc.scrollWidth - sc.clientWidth;
     const cur = $("#cheatIdx");
     if (cur) cur.textContent = idx + 1;
     const prev = document.querySelector('[data-action="cheat-step"][data-dir="-1"]');
     const next = document.querySelector('[data-action="cheat-step"][data-dir="1"]');
-    if (prev) prev.disabled = sc.scrollLeft <= 6;
-    if (next) next.disabled = sc.scrollLeft >= max - 2;
+    if (prev) prev.disabled = idx === 0;
+    if (next) next.disabled = idx >= cards.length - 1;
     document.querySelectorAll(".cheat-dot").forEach((d, k) => d.classList.toggle("on", k === idx));
   }
   function cheatGo(i) {
@@ -573,7 +571,7 @@
     if (!cards.length) return;
     const step = cheatStep();
     const max = sc.scrollWidth - sc.clientWidth;
-    const target = i >= cards.length - 1 ? max : Math.min(max, i * step);
+    const target = Math.min(max, cheatPad(sc) + i * step);
     sc.scrollTo({ left: target, behavior: "smooth" });
   }
   function cheatStepBy(dir) {
@@ -584,9 +582,7 @@
     const step = cheatStep();
     const max = sc.scrollWidth - sc.clientWidth;
     const idx = cheatIndex(sc);
-    let target = (idx + dir) * step;
-    if (dir > 0 && idx === cards.length - 2) target = max;
-    target = Math.max(0, Math.min(max, target));
+    const target = Math.max(0, Math.min(max, cheatPad(sc) + (idx + dir) * step));
     sc.scrollTo({ left: target, behavior: "smooth" });
   }
 
@@ -620,6 +616,9 @@
   document.addEventListener("scroll", () => {
     if (view.name === "home" && !cheatDrag) updateCheatNav();
   }, true);
+  window.addEventListener("resize", () => {
+    if (view.name === "home") updateCheatNav();
+  });
 
   function updateChrome() {
     const name = view.name;
@@ -701,17 +700,19 @@
     stopTimer();
     session.timerId = setInterval(() => {
       if (!session || session.mode !== "exam" || session.submitted) { stopTimer(); return; }
-      session.remaining--;
+      const remaining = Math.max(0, Math.ceil((session.endAt - Date.now()) / 1000));
+      if (remaining === session.remaining && remaining > 0) return;
+      session.remaining = remaining;
       const el = $("#timer");
       if (el) {
-        el.textContent = `⏱ ${fmtTime(session.remaining)}`;
-        el.classList.toggle("low", session.remaining <= 60);
+        el.textContent = `⏱ ${fmtTime(remaining)}`;
+        el.classList.toggle("low", remaining <= 60);
       }
-      if (session.remaining <= 0) {
+      if (remaining <= 0) {
         stopTimer();
         doSubmitExam();
       }
-    }, 1000);
+    }, 250);
   }
 
   function buildExam() {
@@ -751,9 +752,11 @@
     if (!ids.length) { toast("题库为空"); return; }
 
     stopTimer();
+    const now = Date.now();
     session = {
       mode, title: title || MODE_NAME[mode] || "练习", ids, idx: 0, picks: {}, revealed: {}, results: {}, submitted: false,
-      startAt: Date.now(), remaining: mode === "exam" ? EXAM_TIME : 0, timerId: null, result: null
+      startAt: now, remaining: mode === "exam" ? EXAM_TIME : 0,
+      endAt: mode === "exam" ? now + EXAM_TIME * 1000 : 0, timerId: null, result: null
     };
     closeModal();
     view = { name: "quiz" };
@@ -884,7 +887,7 @@
     const total = session.ids.length;
     const score = Math.round((correct / total) * 100);
     const pass = score >= EXAM_PASS;
-    const timeUsed = EXAM_TIME - Math.max(0, session.remaining);
+    const timeUsed = Math.min(EXAM_TIME, Math.max(0, Math.floor((Date.now() - session.startAt) / 1000)));
     state.exams.unshift({ date: Date.now(), score, correct, total, pass, time: timeUsed });
     if (state.exams.length > 30) state.exams.length = 30;
     save();
@@ -941,16 +944,14 @@
     render(true);
   }
 
+  function confirmExamExit(target) {
+    if (view.name !== "quiz" || !session || session.mode !== "exam" || session.submitted) return false;
+    showConfirm("退出考试？", "当前作答不会保存，确定要退出模拟考试吗？", () => { stopTimer(); session = null; go(target); }, "退出");
+    return true;
+  }
+
   function onBack() {
-    if (view.name === "quiz") {
-      if (session && session.mode === "exam" && !session.submitted) {
-        showConfirm("退出考试？", "当前作答不会保存，确定要退出模拟考试吗？", () => { stopTimer(); session = null; go("home"); }, "退出");
-      } else {
-        go("home");
-      }
-    } else {
-      go("home");
-    }
+    if (!confirmExamExit("home")) go("home");
   }
 
   /* ---------- 事件委托 ---------- */
@@ -959,10 +960,13 @@
     if (!el) return;
     const act = el.dataset.action;
     switch (act) {
-      case "tab":
-        if (el.dataset.view === view.name && view.name !== "quiz") { window.scrollTo({ top: 0, behavior: "smooth" }); break; }
-        go(el.dataset.view);
+      case "tab": {
+        const target = el.dataset.view;
+        if (target === view.name && view.name !== "quiz") { window.scrollTo({ top: 0, behavior: "smooth" }); break; }
+        if (confirmExamExit(target)) break;
+        go(target);
         break;
+      }
       case "start": startMode(el.dataset.mode); break;
       case "cheat-step": cheatStepBy(+el.dataset.dir); break;
       case "cheat-go": cheatGo(+el.dataset.i); break;
@@ -1068,8 +1072,8 @@
       } else if (session.revealed[i]) {
         onNext();
       }
-    } else if (e.key === "ArrowRight" && session.mode === "exam") {
-      onNext();
+    } else if (e.key === "ArrowRight") {
+      if (session.mode === "exam" || session.revealed[i]) onNext();
     } else if (e.key === "ArrowLeft") {
       onPrev();
     } else if (key === "f") {

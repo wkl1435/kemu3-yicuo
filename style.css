@@ -254,6 +254,11 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .cheat-scroll.dragging { cursor: grabbing; }
 .cheat-scroll::-webkit-scrollbar { display: none; }
+/* 末尾留白：让最后一张卡也能对齐左侧，圆点和箭头才能逐张定位 */
+.cheat-scroll::after {
+  content: "";
+  flex: 0 0 max(0px, calc(100% - 238px));
+}
 .cheat-nav { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .cheat-arrow {
   width: 30px; height: 30px;

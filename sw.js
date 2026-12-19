@@ -1,4 +1,4 @@
-const CACHE = "kms3-yicuo-v3";
+const CACHE = "kms3-yicuo-v4";
 const ASSETS = [
   "./",
   "./index.html",
