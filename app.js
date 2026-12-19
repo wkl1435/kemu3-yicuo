@@ -219,9 +219,16 @@
 
     <div class="section-head">
       <h3 class="section-title">高频考点速记</h3>
-      <span class="section-hint">左右滑动查看 →</span>
+      <div class="cheat-nav">
+        <button class="cheat-arrow" data-action="cheat-step" data-dir="-1" aria-label="上一张">‹</button>
+        <span class="cheat-pos"><b id="cheatIdx">1</b>/${CHEATS.length}</span>
+        <button class="cheat-arrow" data-action="cheat-step" data-dir="1" aria-label="下一张">›</button>
+      </div>
     </div>
-    <div class="cheat-scroll">${cheatHtml}</div>
+    <div class="cheat-scroll" id="cheatScroll">${cheatHtml}</div>
+    <div class="cheat-dots" role="tablist" aria-label="速记卡切换">
+      ${CHEATS.map((_, k) => `<button class="cheat-dot${k === 0 ? " on" : ""}" data-action="cheat-go" data-i="${k}" aria-label="第 ${k + 1} 张"></button>`).join("")}
+    </div>
 
     <p class="disclaimer">题库共 ${totalQ} 题，整理自公开的科目三安全文明驾驶常识题库，仅供个人学习参考；题目与答案请以当地最新考试大纲及车管所考试为准。学习记录仅保存在本机浏览器中。</p>`;
   }
@@ -525,8 +532,94 @@
     }
     main.innerHTML = `<div class="view">${html}</div>`;
     updateChrome();
+    if (view.name === "home") updateCheatNav();
     if (scroll) window.scrollTo(0, 0);
   }
+
+  /* ---------- 速记卡横向滚动导航 ---------- */
+  function cheatScrollEl() { return $("#cheatScroll"); }
+  function cheatStep() {
+    const sc = cheatScrollEl();
+    const card = sc && sc.querySelector(".cheat-card");
+    return card ? card.getBoundingClientRect().width + 10 : 242;
+  }
+  function cheatIndex(sc) {
+    const cards = sc.querySelectorAll(".cheat-card");
+    const step = cheatStep();
+    const max = sc.scrollWidth - sc.clientWidth;
+    let idx = Math.round((sc.scrollLeft - 4) / step);
+    if (max > 0 && sc.scrollLeft >= max - 2) idx = cards.length - 1;
+    return Math.max(0, Math.min(cards.length - 1, idx));
+  }
+  function updateCheatNav() {
+    const sc = cheatScrollEl();
+    if (!sc) return;
+    const cards = sc.querySelectorAll(".cheat-card");
+    if (!cards.length) return;
+    const idx = cheatIndex(sc);
+    const max = sc.scrollWidth - sc.clientWidth;
+    const cur = $("#cheatIdx");
+    if (cur) cur.textContent = idx + 1;
+    const prev = document.querySelector('[data-action="cheat-step"][data-dir="-1"]');
+    const next = document.querySelector('[data-action="cheat-step"][data-dir="1"]');
+    if (prev) prev.disabled = sc.scrollLeft <= 6;
+    if (next) next.disabled = sc.scrollLeft >= max - 2;
+    document.querySelectorAll(".cheat-dot").forEach((d, k) => d.classList.toggle("on", k === idx));
+  }
+  function cheatGo(i) {
+    const sc = cheatScrollEl();
+    if (!sc) return;
+    const cards = sc.querySelectorAll(".cheat-card");
+    if (!cards.length) return;
+    const step = cheatStep();
+    const max = sc.scrollWidth - sc.clientWidth;
+    const target = i >= cards.length - 1 ? max : Math.min(max, i * step);
+    sc.scrollTo({ left: target, behavior: "smooth" });
+  }
+  function cheatStepBy(dir) {
+    const sc = cheatScrollEl();
+    if (!sc) return;
+    const cards = sc.querySelectorAll(".cheat-card");
+    if (!cards.length) return;
+    const step = cheatStep();
+    const max = sc.scrollWidth - sc.clientWidth;
+    const idx = cheatIndex(sc);
+    let target = (idx + dir) * step;
+    if (dir > 0 && idx === cards.length - 2) target = max;
+    target = Math.max(0, Math.min(max, target));
+    sc.scrollTo({ left: target, behavior: "smooth" });
+  }
+
+  /* 桌面端鼠标按住横向拖动速记卡（触屏用原生滑动） */
+  let cheatDrag = null;
+  document.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const sc = e.target.closest(".cheat-scroll");
+    if (!sc) return;
+    cheatDrag = { sc, pointerId: e.pointerId, startX: e.clientX, startLeft: sc.scrollLeft };
+    sc.classList.add("dragging");
+    sc.style.scrollSnapType = "none";
+    try { sc.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  });
+  document.addEventListener("pointermove", e => {
+    if (!cheatDrag) return;
+    cheatDrag.sc.scrollLeft = cheatDrag.startLeft - (e.clientX - cheatDrag.startX);
+  });
+  function endCheatDrag(e) {
+    if (!cheatDrag) return;
+    const sc = cheatDrag.sc;
+    try { sc.releasePointerCapture(cheatDrag.pointerId); } catch (err) {}
+    sc.classList.remove("dragging");
+    sc.style.scrollSnapType = "";
+    cheatDrag = null;
+    updateCheatNav();
+  }
+  document.addEventListener("pointerup", endCheatDrag);
+  document.addEventListener("pointercancel", endCheatDrag);
+  document.addEventListener("scroll", () => {
+    if (view.name === "home" && !cheatDrag) updateCheatNav();
+  }, true);
 
   function updateChrome() {
     const name = view.name;
@@ -871,6 +964,8 @@
         go(el.dataset.view);
         break;
       case "start": startMode(el.dataset.mode); break;
+      case "cheat-step": cheatStepBy(+el.dataset.dir); break;
+      case "cheat-go": cheatGo(+el.dataset.i); break;
       case "restart": {
         const r = session && session.result;
         if (r && r.mode === "chapter") startMode("chapter", r.details.map(d => d.id), r.title);
