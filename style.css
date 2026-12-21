@@ -672,6 +672,8 @@ h1, h2, h3, h4, p { margin: 0; }
 /* ============ 全题库扩展：配图 / 章节 / 图片预览 ============ */
 .q-text, .explain-body, .review-explain { white-space: pre-line; }
 .q-figure {
+  position: relative;
+  min-height: 120px;
   margin-top: 12px;
   border-radius: 14px;
   overflow: hidden;
@@ -680,9 +682,28 @@ h1, h2, h3, h4, p { margin: 0; }
   cursor: zoom-in;
   display: flex;
   justify-content: center;
+  align-items: center;
 }
 .q-figure img { display: block; width: 100%; max-height: 380px; object-fit: contain; }
 .review-item .q-figure img, .list-detail .q-figure img { max-height: 280px; }
+.q-figure .fig-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  background: #eef3fa;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.q-figure .fig-state::before { content: "图片加载中…"; }
+.q-figure.is-loaded .fig-state { display: none; }
+.q-figure.is-error { cursor: pointer; }
+.q-figure.is-error .fig-state { color: var(--red); }
+.q-figure.is-error .fig-state::before { content: "图片加载失败，点击重试"; }
+.q-figure.is-error img { display: none; }
 
 .mode-card--chapters .mode-ic { background: #e6f4ff; }
 .mode-card--pic .mode-ic { background: linear-gradient(145deg, #7c3aed, #a855f7); color: #fff; }

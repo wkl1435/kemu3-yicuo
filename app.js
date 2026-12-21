@@ -36,9 +36,55 @@
     if (!picks || !picks.length) return "未作答";
     return picks.slice().sort((a, b) => a - b).map(i => q.type === "judge" ? (i === 0 ? "正确" : "错误") : LETTERS[i]).join("、");
   };
-  const imgHtml = (q, cls) => q.img
-    ? `<div class="q-figure ${cls || ""}"><img src="${esc(q.img)}" alt="题目配图" loading="lazy" data-action="zoom-img" data-src="${esc(q.img)}"></div>`
-    : "";
+  const loadedImages = new Set();
+  const failedImages = new Set();
+  const imgHtml = (q, cls, eager) => {
+    if (!q.img) return "";
+    const stateCls = loadedImages.has(q.img) ? " is-loaded" : (failedImages.has(q.img) ? " is-error" : "");
+    return `<div class="q-figure${cls ? " " + cls : ""}${stateCls}" data-action="zoom-img" data-src="${esc(q.img)}">
+        <img src="${esc(q.img)}" alt="题目配图" loading="${eager ? "eager" : "lazy"}"${eager ? ' fetchpriority="high"' : ""} decoding="async" draggable="false">
+        <span class="fig-state" aria-hidden="true"></span>
+      </div>`;
+  };
+  function syncFigures() {
+    document.querySelectorAll(".q-figure img").forEach(img => {
+      if (!img.complete || !img.naturalWidth) return;
+      const fig = img.closest(".q-figure");
+      if (!fig) return;
+      const key = fig.dataset.src;
+      if (key) { loadedImages.add(key); failedImages.delete(key); }
+      fig.classList.remove("is-error"); fig.classList.add("is-loaded");
+    });
+  }
+  function retryFigure(fig) {
+    const img = fig && fig.querySelector("img");
+    if (!img) return;
+    const base = fig.dataset.src || img.getAttribute("src") || "";
+    if (!base) return;
+    loadedImages.delete(base);
+    failedImages.delete(base);
+    fig.classList.remove("is-error", "is-loaded");
+    img.loading = "eager";
+    img.src = base + (base.includes("?") ? "&" : "?") + "retry=" + Date.now();
+  }
+  document.addEventListener("load", e => {
+    if (!e.target || e.target.tagName !== "IMG") return;
+    const fig = e.target.closest(".q-figure");
+    if (fig) {
+      const key = fig.dataset.src;
+      if (key) { loadedImages.add(key); failedImages.delete(key); }
+      fig.classList.remove("is-error"); fig.classList.add("is-loaded");
+    }
+  }, true);
+  document.addEventListener("error", e => {
+    if (!e.target || e.target.tagName !== "IMG") return;
+    const fig = e.target.closest(".q-figure");
+    if (fig) {
+      const key = fig.dataset.src;
+      if (key) { loadedImages.delete(key); failedImages.add(key); }
+      fig.classList.remove("is-loaded"); fig.classList.add("is-error");
+    }
+  }, true);
 
   /* ---------- 本地存储 ---------- */
   function defaultState() {
@@ -350,7 +396,7 @@
         <button class="q-fav ${favOn ? "on" : ""}" data-action="fav" data-id="${q.id}">${favOn ? "★ 已收藏" : "☆ 收藏"}</button>
       </div>
       <h2 class="q-text">${esc(q.q)}</h2>
-      ${imgHtml(q)}
+      ${imgHtml(q, "", true)}
       <div class="options">${optHtml}</div>
       ${q.type === "multi" && !revealed ? `<p class="multi-tip">多选题：选出所有正确选项后，点击「提交答案」</p>` : ""}
       ${explain}
@@ -547,6 +593,7 @@
       case "me": html = viewMe(); break;
     }
     main.innerHTML = `<div class="view">${html}</div>`;
+    syncFigures();
     updateChrome();
     if (view.name === "home") updateCheatNav();
     if (scroll) window.scrollTo(0, 0);
@@ -671,7 +718,7 @@
   function showImage(src) {
     modal = { type: "img" };
     $("#toast").classList.remove("show");
-    $("#modalRoot").innerHTML = `<div class="modal-mask img-mask" data-action="mask-close"><img class="zoom-img" src="${esc(src)}" alt="题目配图"></div>`;
+    $("#modalRoot").innerHTML = `<div class="modal-mask img-mask" data-action="mask-close"><img class="zoom-img" src="${esc(src)}" alt="题目配图" data-action="mask-close"></div>`;
     document.body.style.overflow = "hidden";
   }
   function closeModal() {
@@ -1005,7 +1052,12 @@
       case "fav": toggleFav(el.dataset.id); break;
       case "exam-submit": submitExam(false); break;
       case "sheet": openSheet(); break;
-      case "zoom-img": showImage(el.dataset.src || el.getAttribute("src")); break;
+      case "zoom-img": {
+        const fig = el.closest(".q-figure");
+        if (fig && fig.classList.contains("is-error")) { retryFigure(fig); break; }
+        showImage(fig ? (fig.dataset.src || fig.querySelector("img")?.getAttribute("src")) : (el.dataset.src || el.getAttribute("src")));
+        break;
+      }
       case "jump": {
         const i = +el.dataset.i;
         closeModal();
