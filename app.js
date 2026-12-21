@@ -301,13 +301,18 @@
         </div>
         <div class="explain-body">${esc(q.explain)}</div>
         ${session.mode === "wrong" && correct ? `<div class="explain-note">🎉 已移出错题本</div>` : ""}
-        ${!correct ? `<div class="explain-note" style="color:var(--amber)">已收录到错题本，之后可在「错题重练」里消灭它</div>` : ""}
+        ${!correct && session.mode !== "exam" ? `<div class="explain-note" style="color:var(--amber)">已收录到错题本，之后可在「错题重练」里消灭它</div>` : ""}
       </div>`;
     }
 
     let footer;
     if (isExam) {
-      footer = `<div class="quiz-footer">
+      footer = q.type === "multi" && !revealed
+        ? `<div class="quiz-footer">
+        <button class="btn btn-ghost" data-action="prev" ${i <= minIdx ? "disabled" : ""}>上一题</button>
+        <button class="btn btn-primary btn-submit" data-action="submit-multi">提交答案${picks.length ? `（已选 ${picks.length}）` : ""}</button>
+      </div>`
+        : `<div class="quiz-footer">
         <button class="btn btn-ghost" data-action="prev" ${i <= minIdx ? "disabled" : ""}>上一题</button>
         ${i < n - 1
           ? `<button class="btn btn-primary" data-action="next">下一题 →</button>`
@@ -327,7 +332,7 @@
       </div>`;
     }
 
-    const answered = isExam ? Object.keys(session.picks).filter(k => (session.picks[k] || []).length).length : i + (revealed ? 1 : 0);
+    const answered = isExam ? Object.keys(session.revealed).filter(k => session.revealed[k]).length : i + (revealed ? 1 : 0);
     const pct = Math.max(2, (answered / n) * 100);
 
     return `
@@ -347,8 +352,7 @@
       <h2 class="q-text">${esc(q.q)}</h2>
       ${imgHtml(q)}
       <div class="options">${optHtml}</div>
-      ${q.type === "multi" && !revealed && !isExam ? `<p class="multi-tip">多选题：选出所有正确选项后，点击「提交答案」</p>` : ""}
-      ${q.type === "multi" && isExam ? `<p class="multi-tip">多选题：请选出所有正确选项，再点击「下一题」</p>` : ""}
+      ${q.type === "multi" && !revealed ? `<p class="multi-tip">多选题：选出所有正确选项后，点击「提交答案」</p>` : ""}
       ${explain}
     </div>
     ${footer}`;
@@ -734,7 +738,7 @@
       const rest = shuffle(QUESTIONS.map(q => q.id).filter(id => !ids.includes(id)));
       ids.push(...rest.slice(0, EXAM_TOTAL - ids.length));
     }
-    return shuffle(ids).slice(0, EXAM_TOTAL);
+    return ids.slice(0, EXAM_TOTAL);
   }
 
   function startMode(mode, customIds, title) {
@@ -799,11 +803,7 @@
       return;
     }
     session.picks[i] = [oi];
-    if (session.mode === "exam") {
-      render(false);
-    } else {
-      gradeCurrent();
-    }
+    gradeCurrent();
   }
 
   function gradeCurrent() {
@@ -813,7 +813,7 @@
     const correct = eqSet(picks, q.answer);
     session.revealed[i] = true;
     session.results[i] = correct;
-    recordAnswer(q.id, correct, session.mode);
+    if (session.mode !== "exam") recordAnswer(q.id, correct, session.mode);
     if (session.mode === "order") {
       state.orderNextId = session.ids[i + 1] || null;
       save();
@@ -841,7 +841,6 @@
       if (opts) { opts.classList.remove("shake"); void opts.offsetWidth; opts.classList.add("shake"); }
       return;
     }
-    if (session.mode === "exam") { render(false); return; }
     gradeCurrent();
   }
 
@@ -884,7 +883,7 @@
   function submitExam(auto) {
     if (!session || session.mode !== "exam" || session.submitted) return;
     if (!auto) {
-      const unanswered = session.ids.filter((_, i) => !(session.picks[i] || []).length).length;
+      const unanswered = session.ids.filter((_, i) => !session.revealed[i]).length;
       if (unanswered > 0) {
         showConfirm("确认交卷？", `还有 ${unanswered} 题未作答，交卷后未答题将按答错计算。`, doSubmitExam, "确认交卷");
         return;
@@ -901,7 +900,7 @@
     const details = session.ids.map((id, i) => {
       const q = byId[id];
       const picks = (session.picks[i] || []).slice();
-      const ok = picks.length > 0 && eqSet(picks, q.answer);
+      const ok = !!session.revealed[i] && picks.length > 0 && eqSet(picks, q.answer);
       if (ok) correct++;
       recordAnswer(id, ok, "exam");
       return { id, picks, correct: ok };
@@ -936,9 +935,9 @@
 
   function openSheet() {
     if (!session || session.mode !== "exam") return;
-    const doneCount = session.ids.filter((_, i) => (session.picks[i] || []).length > 0).length;
+    const doneCount = session.ids.filter((_, i) => !!session.revealed[i]).length;
     const cells = session.ids.map((_, i) => {
-      const done = (session.picks[i] || []).length > 0;
+      const done = !!session.revealed[i];
       const cls = "sheet-num" + (done ? " done" : "") + (i === session.idx ? " current" : "");
       return `<button class="${cls}" data-action="jump" data-i="${i}">${i + 1}</button>`;
     }).join("");
@@ -1095,15 +1094,19 @@
       if (oi < optList(q).length) { e.preventDefault(); onPick(oi); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (session.mode === "exam") {
-        if (i < session.ids.length - 1) onNext(); else submitExam(false);
-      } else if (!session.revealed[i] && q.type === "multi") {
+      if (!session.revealed[i] && q.type === "multi") {
         onSubmitMulti();
+      } else if (session.mode === "exam") {
+        if (i < session.ids.length - 1) onNext(); else submitExam(false);
       } else if (session.revealed[i]) {
         onNext();
       }
     } else if (e.key === "ArrowRight") {
-      if (session.mode === "exam" || session.revealed[i]) onNext();
+      if (session.mode === "exam") {
+        if (session.revealed[i] || q.type !== "multi") onNext();
+      } else if (session.revealed[i]) {
+        onNext();
+      }
     } else if (e.key === "ArrowLeft") {
       onPrev();
     } else if (key === "f") {
